@@ -216,31 +216,19 @@ class TestAsyncDownloadWithMockedAPI:
             progress_callback=lambda p, c=None, t=None: progress_values.append(p),
         )
 
-        # httpx.Response.raise_for_status needs a request object
-        fake_request = httpx.Request("GET", "https://fake.api/")
-
-        # Mock get_participants response
-        participants_response = httpx.Response(
-            200,
-            json={"0": {"participantId": "device-001"}, "1": {"participantId": "device-002"}},
-            request=fake_request,
-        )
-
-        # Mock CSV download responses (one per participant)
-        csv_responses = [
-            httpx.Response(200, content=b"timestamp,value\n2025-01-01T00:00:00,42\n", request=fake_request),
-            httpx.Response(200, content=b"timestamp,value\n2025-01-01T00:00:00,99\n", request=fake_request),
-        ]
-
-        mock_client = AsyncMock()
-        mock_client.get = AsyncMock(side_effect=[participants_response, *csv_responses])
-        mock_client.is_closed = False
+        def handle(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/stats"):
+                return httpx.Response(200, json={"0": {"participantId": "device-001"}, "1": {"participantId": "device-002"}})
+            assert request.url.params["dataType"] == "UsageEvents"
+            value = "42" if request.url.params["participantId"] == "device-001" else "99"
+            return httpx.Response(200, text=f"timestamp,value\n2025-01-01T00:00:00,{value}\n")
 
         with (
-            patch.object(downloader, "_get_client", return_value=mock_client),
             patch("chronicle_bulk_data_downloader.core.downloader.asyncio.sleep", new_callable=AsyncMock),
         ):
-            await downloader.download_all()
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+                with patch.object(downloader, "_get_client", return_value=client):
+                    await downloader.download_all()
 
         # Verify progress was reported
         assert len(progress_values) > 0

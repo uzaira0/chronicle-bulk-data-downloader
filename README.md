@@ -104,6 +104,8 @@ asyncio.run(ChronicleDownloader(config=config).download_all())
 
 `ChronicleDownloader` also takes optional `progress_callback` and `cancellation_check` callables, and exposes `get_participants()`, `filter_participants()`, `organize_data()` and `archive_data()` if you want to drive the steps yourself. `FilterConfig` handles include/exclude lists and `DateRangeConfig` (from `chronicle_bulk_data_downloader.core`) limits a download to a date window.
 
+For a self-host server with the platform-specific export API, pass its HTTPS origin as `AuthConfig(api_base_url=..., api_contract="selfhost", ...)`, or pass `--api-base-url` and `--api-contract selfhost` on the CLI. This sends `AndroidUsageEvents` for the raw download. The default hosted contract still sends `UsageEvents`. The self-host API has no equivalents for the legacy `Preprocessed` and `IOSSensor` exports. Use the dashboard's **iOS Screen Time** download for native Screen Time.
+
 To get data back as a [Polars](https://pola.rs/) DataFrame instead of CSV files, install `polars` and use `fetch_data_type()`:
 
 ```python
@@ -116,7 +118,7 @@ df = asyncio.run(downloader.fetch_data_type(device_ids, ChronicleDownloadDataTyp
 
 ## What lands on disk
 
-Files are named `<participant> Chronicle <Device> <DataType> MM-DD-YYYY.csv` and sorted into folders in your download directory:
+Files are named `<participant> Chronicle <Device> <DataType> <scope> MM-DD-YYYY.csv` and sorted into folders in your download directory. The scope identifies the server, study, dataset, participant and requested date window. A failed or interrupted download leaves the previous file for that scope usable.
 
 ```
 data/

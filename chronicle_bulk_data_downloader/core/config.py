@@ -3,6 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+HOSTED_API = "https://api.getmethodic.com"
+ApiContract = Literal["legacy", "selfhost"]
 
 
 @dataclass
@@ -33,6 +38,23 @@ class AuthConfig:
 
     auth_token: str
     study_id: str
+    api_base_url: str = HOSTED_API
+    api_contract: ApiContract = "legacy"
+
+    def __post_init__(self) -> None:
+        origin = urlsplit(self.api_base_url)
+        loopback_http = origin.scheme == "http" and origin.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (
+            not origin.hostname
+            or (origin.scheme != "https" and not loopback_http)
+            or origin.username is not None
+            or origin.path not in ("", "/")
+            or origin.query
+            or origin.fragment
+        ):
+            raise ValueError("API base URL must be an HTTPS origin or a loopback HTTP origin")
+        if self.api_contract not in ("legacy", "selfhost"):
+            raise ValueError("API contract must be legacy or selfhost")
 
 
 @dataclass

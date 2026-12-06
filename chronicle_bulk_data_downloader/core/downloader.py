@@ -5,8 +5,11 @@ import json
 import logging
 import shutil
 from datetime import datetime
+from hashlib import blake2b
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, urlencode
 
 import aiofiles
 import httpx
@@ -161,7 +164,7 @@ class ChronicleDownloader:
         try:
             client = await self._get_client()
             response = await client.get(
-                f"https://api.getmethodic.com/chronicle/v3/study/{self.config.auth.study_id}/participants/stats",
+                f"{self._study_url('study')}/participants/stats",
                 headers={"Authorization": f"Bearer {self.config.auth.auth_token}"},
                 timeout=REQUEST_TIMEOUT,
             )
@@ -243,19 +246,12 @@ class ChronicleDownloader:
             if self._is_cancelled():
                 raise DownloadCancelledError()
 
-            try:
-                df = await self._fetch_device_data_to_dataframe(device_id, data_type)
-                if df is not None and len(df) > 0:
-                    all_data.append(df)
+            df = await self._fetch_device_data_to_dataframe(device_id, data_type)
+            if df is not None and len(df) > 0:
+                all_data.append(df)
 
-                # Update progress
-                progress = int(((i + 1) / len(device_ids)) * 100)
-                self._update_progress(progress, i + 1, len(device_ids))
-
-            except Exception as e:
-                LOGGER.warning(f"Failed to fetch {data_type} for {device_id}: {e}")
-                # Continue with next device instead of failing entirely
-                continue
+            progress = int(((i + 1) / len(device_ids)) * 100)
+            self._update_progress(progress, i + 1, len(device_ids))
 
         if not all_data:
             LOGGER.debug(f"No {data_type} data found for any devices")
@@ -446,6 +442,10 @@ class ChronicleDownloader:
             )
         ]
 
+    def _study_url(self, collection: str) -> str:
+        auth = self.config.auth
+        return f"{auth.api_base_url.rstrip('/')}/chronicle/v3/{collection}/{quote(auth.study_id, safe='')}"
+
     def _build_download_url(
         self,
         participant_id: str,
@@ -463,8 +463,8 @@ class ChronicleDownloader:
         Returns:
             Tuple of (url, data_type_str, chronicle_device_type)
         """
-        base_study_url = f"https://api.getmethodic.com/chronicle/v3/study/{self.config.auth.study_id}/participants/data"
-        base_tud_url = f"https://api.getmethodic.com/chronicle/v3/time-use-diary/{self.config.auth.study_id}/participants/data"
+        base_study_url = f"{self._study_url('study')}/participants/data"
+        base_tud_url = f"{self._study_url('time-use-diary')}/participants/data"
 
         chronicle_device_type: ChronicleDeviceType | None = None
 
@@ -498,20 +498,21 @@ class ChronicleDownloader:
                 msg = f"Unrecognized Chronicle data download type {data_type}"
                 raise ValueError(msg)
 
-        # Build query parameters
-        params = [f"participantId={participant_id}", f"dataType={data_type}"]
+        wire_type = str(data_type)
+        selfhost = self.config.auth.api_contract == "selfhost"
+        if selfhost:
+            if data_type == ChronicleDownloadDataType.RAW:
+                wire_type = "AndroidUsageEvents"
+            elif data_type in (ChronicleDownloadDataType.PREPROCESSED, ChronicleDownloadDataType.IOSSENSOR):
+                raise ValueError(f"{data_type} is unavailable on the self-host download API")
 
-        # Add fileType for study data endpoints (not TUD)
+        params = {"participantId": participant_id, "dataType": wire_type}
         if base_url == base_study_url:
-            params.append("fileType=csv")
-
-        # Add date range parameters if provided
+            params["responseType" if selfhost else "fileType"] = "csv"
         if date_range is not None:
-            date_params = date_range.to_api_params()
-            for key, value in date_params.items():
-                params.append(f"{key}={value}")
+            params.update(date_range.to_api_params())
 
-        url = f"{base_url}?{'&'.join(params)}"
+        url = f"{base_url}?{urlencode(params)}"
         return url, data_type_str, chronicle_device_type
 
     async def _download_participant_data_type(
@@ -550,6 +551,15 @@ class ChronicleDownloader:
                 f"(date range: {self.config.date_range.start_date} to {self.config.date_range.end_date})"
             )
 
+        scope = blake2b(url.encode("utf-8"), digest_size=12).hexdigest()
+        safe_participant = quote(participant_id, safe="")
+        device_label = f" {chronicle_device_type.value}" if chronicle_device_type is not None else ""
+        download_day = datetime.now(get_local_timezone()).strftime("%m-%d-%Y")
+        output_filepath = (
+            self.config.download_folder
+            / f"{safe_participant} Chronicle{device_label} {data_type_str} {scope} {download_day}.csv"
+        )
+
         try:
             async with self._semaphore:
                 if self._is_cancelled():
@@ -561,21 +571,29 @@ class ChronicleDownloader:
                     LOGGER.warning("Client was closed, creating a new one")
                     client = await self._get_client()
 
-                csv_response = await client.get(
+                async with client.stream(
+                    "GET",
                     url,
                     headers={"Authorization": f"Bearer {self.config.auth.auth_token}"},
                     timeout=REQUEST_TIMEOUT,
-                )
-                csv_response.raise_for_status()
-
-            output_filepath = (
-                self.config.download_folder
-                / f"{participant_id} Chronicle{f' {chronicle_device_type.value}' if chronicle_device_type is not None else ''} {data_type_str} {datetime.now(get_local_timezone()).strftime('%m-%d-%Y')}.csv"
-            )
-            output_filepath.parent.mkdir(parents=True, exist_ok=True)
-
-            async with aiofiles.open(output_filepath, "wb") as f:
-                await f.write(csv_response.content)
+                ) as response:
+                    response.raise_for_status()
+                    if response.status_code != 200:
+                        raise ChronicleAPIError(response.status_code, "Expected a complete CSV download")
+                    output_filepath.parent.mkdir(parents=True, exist_ok=True)
+                    with NamedTemporaryFile(dir=output_filepath.parent, prefix=".chronicle-", suffix=".part", delete=False) as temp:
+                        partial = Path(temp.name)
+                    try:
+                        async with aiofiles.open(partial, "wb") as file:
+                            async for chunk in response.aiter_bytes(chunk_size=256 * 1024):
+                                if self._is_cancelled():
+                                    raise DownloadCancelledError()
+                                await file.write(chunk)
+                        if self._is_cancelled():
+                            raise DownloadCancelledError()
+                        partial.replace(output_filepath)
+                    finally:
+                        partial.unlink(missing_ok=True)
 
             LOGGER.debug(f"Downloaded {data_type_str} for participant {participant_id}")
 

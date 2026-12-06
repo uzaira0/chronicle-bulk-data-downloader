@@ -20,6 +20,7 @@ from chronicle_bulk_data_downloader.core import (
     FilterConfig,
     NoParticipantsError,
 )
+from chronicle_bulk_data_downloader.core.config import HOSTED_API
 
 LOGGER = logging.getLogger(__name__)
 
@@ -79,6 +80,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--study-id", required=True, help="Chronicle study ID (36 characters)")
 
     parser.add_argument("--auth-token", required=True, help="Authorization token for Chronicle API")
+    parser.add_argument("--api-base-url", default=HOSTED_API, help="Chronicle API origin")
+    parser.add_argument("--api-contract", choices=("legacy", "selfhost"), default="legacy", help="Download API used by that server")
 
     parser.add_argument("--download-folder", required=True, type=Path, help="Folder to download data to")
 
@@ -208,7 +211,12 @@ def build_config_from_args(args: argparse.Namespace) -> DownloadConfig:
     participant_ids_str = include_ids if inclusive else (exclude_ids or "")
     participant_ids = participant_ids_str.split(",") if participant_ids_str else []
 
-    auth = AuthConfig(auth_token=auth_token, study_id=study_id)
+    auth = AuthConfig(
+        auth_token=auth_token,
+        study_id=study_id,
+        api_base_url=args.api_base_url,
+        api_contract=args.api_contract,
+    )
 
     data_types = DataTypeConfig(
         download_raw=download_raw,

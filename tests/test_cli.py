@@ -16,6 +16,8 @@ def _make_args(**overrides: object) -> object:
     defaults = {
         "study_id": "00000000-0000-0000-0000-000000000000",
         "auth_token": "fake-token-for-testing-00000000000000",
+        "api_base_url": "https://api.getmethodic.com",
+        "api_contract": "legacy",
         "download_folder": Path("/tmp/downloads"),
         "raw": True,
         "preprocessed": False,
