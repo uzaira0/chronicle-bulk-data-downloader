@@ -5,7 +5,9 @@ import json
 import logging
 import shutil
 from datetime import datetime
+from functools import cache
 from hashlib import blake2b
+from importlib.resources import files
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
@@ -53,34 +55,53 @@ from .exceptions import (
 LOGGER = logging.getLogger(__name__)
 
 
-# Columns the server's research export contract types (`generated/domain-contracts/chronicle-domain-contracts.json`
-# in the Chronicle platform repository, researchExports AndroidUsageEvents and AppUsageSurvey). Every other column,
-# and every column of a download that contract does not cover, stays the text the server wrote: an id such as "007"
-# stays "007", and no column takes a type from whatever its first rows happen to hold.
-_CONTRACT_COLUMN_TYPES: dict[ChronicleDownloadDataType, dict[str, str]] = {
-    ChronicleDownloadDataType.RAW: {"event_type": "integer", "uncertain_reread": "boolean"},
-    ChronicleDownloadDataType.SURVEY: {"answer_lag_seconds": "integer"},
+# Column types come from the Chronicle platform's generated contract, bundled unchanged as
+# chronicle_bulk_data_downloader/chronicle-domain-contracts.json (the platform's
+# generated/domain-contracts/chronicle-domain-contracts.json; the platform's Android replay refuses a downloader whose
+# copy differs). Columns the contract types as integer, number or boolean are converted; every other column, and every
+# column of a download the contract does not cover, stays the text the server wrote: an id such as "007" stays "007",
+# and no column takes a type from whatever its first rows happen to hold.
+_CONTRACT_SECTIONS: dict[ChronicleDownloadDataType, tuple[str, str, str]] = {
+    ChronicleDownloadDataType.RAW: ("researchExports", "AndroidUsageEvents", "fields"),
+    ChronicleDownloadDataType.SURVEY: ("researchExports", "AppUsageSurvey", "fields"),
+    ChronicleDownloadDataType.TIME_USE_DIARY_DAYTIME: ("timeUseDiaryExports", "DayTime", "typedColumns"),
+    ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME: ("timeUseDiaryExports", "NightTime", "typedColumns"),
+    ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED: ("timeUseDiaryExports", "Summarized", "typedColumns"),
 }
+_TYPED_KINDS = {"integer": r"^-?[0-9]+$", "number": r"^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$", "boolean": None}
 _BOOLEAN_TEXT = {"true": True, "false": False}
+
+
+@cache
+def _contract() -> dict[str, Any]:
+    text = files("chronicle_bulk_data_downloader").joinpath("chronicle-domain-contracts.json").read_text(encoding="utf-8")
+    return json.loads(text)["contracts"]
+
+
+def contract_column_types(data_type: ChronicleDownloadDataType) -> dict[str, str]:
+    """The download's columns the platform contract types as integer, number or boolean, by name."""
+    section = _CONTRACT_SECTIONS.get(data_type)
+    if section is None:
+        return {}
+    group, export, key = section
+    return {column["name"]: column["type"] for column in _contract()[group][export][key] if column["type"] in _TYPED_KINDS}
 
 
 def _typed_export_frame(frame: pl.DataFrame, data_type: ChronicleDownloadDataType) -> pl.DataFrame:
     """One participant's export read as text, with the contract's typed columns converted; a value the contract
     does not allow raises instead of changing the column's type."""
-    typed = {name: kind for name, kind in _CONTRACT_COLUMN_TYPES.get(data_type, {}).items() if name in frame.columns}
+    typed = {name: kind for name, kind in contract_column_types(data_type).items() if name in frame.columns}
     for name, kind in typed.items():
         values = frame[name].drop_nulls()
-        if kind == "boolean":
-            invalid = values.filter(~values.is_in(list(_BOOLEAN_TEXT)))
-        else:
-            invalid = values.filter(~values.str.contains(r"^-?[0-9]+$"))
+        pattern = _TYPED_KINDS[kind]
+        invalid = values.filter(~values.is_in(list(_BOOLEAN_TEXT)) if pattern is None else ~values.str.contains(pattern))
         if len(invalid):
             msg = f"{data_type} export column {name} must be {kind}, got {invalid[0]!r}"
             raise ChronicleDownloaderError(msg)
     return frame.with_columns(
         pl.col(name).replace_strict(_BOOLEAN_TEXT, default=None, return_dtype=pl.Boolean)
         if kind == "boolean"
-        else pl.col(name).cast(pl.Int64)
+        else pl.col(name).cast(pl.Int64 if kind == "integer" else pl.Float64)
         for name, kind in typed.items()
     )
 

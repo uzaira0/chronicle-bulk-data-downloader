@@ -116,9 +116,13 @@ device_ids = asyncio.run(downloader.get_enrolled_device_ids())
 df = asyncio.run(downloader.fetch_data_type(device_ids, ChronicleDownloadDataType.RAW))
 ```
 
-Columns keep the text the server wrote, so an id such as `007` stays `007`. The columns the server's export contract
-types are converted: `event_type` (integer) and `uncertain_reread` (true, false or empty) in the raw download, and
-`answer_lag_seconds` (integer) in the app usage survey. A value outside that type stops the download with an error.
+Columns keep the text the server wrote, so an id such as `007` or a diary answer such as `1 time` stays as written.
+The columns the Chronicle platform's export contract types as numbers or booleans are converted, for example
+`event_type` and `uncertain_reread` in the raw download, `answer_lag_seconds` in the app usage survey, `Counter`,
+`Duration(Min)`, `Daytime_Hours` and `Sleep_Hours` in the diary downloads, and the minutes, blocks and proportions of
+the summarized diary. The types are read from `chronicle_bulk_data_downloader/chronicle-domain-contracts.json`, an
+unchanged copy of the platform's `generated/domain-contracts/chronicle-domain-contracts.json`; replace the file when the
+platform's contract changes. A value outside its type stops the download with an error.
 
 ## What lands on disk
 

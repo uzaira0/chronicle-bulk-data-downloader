@@ -190,3 +190,67 @@ async def test_dataframe_types_columns_from_the_export_contract_not_from_the_fir
     # A value the contract does not allow fails the download instead of turning the column into text.
     with pytest.raises(Exception, match="uncertain_reread"):
         await _fetch_usage(tmp_path, {"007": USAGE_HEADER + _usage_row("007", 1, "maybe")})
+
+
+async def _fetch_one(tmp_path: Path, data_type: ChronicleDownloadDataType, body: str):
+    httpx = pytest.importorskip("httpx")
+    config = DownloadConfig(AuthConfig("synthetic-token", "study", api_contract="selfhost"), tmp_path, DataTypeConfig())
+    downloader = ChronicleDownloader(config)
+    downloader._http_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, text=body, headers={"content-type": "text/csv"}))
+    )
+    try:
+        return await downloader.fetch_data_type(["007"], data_type)
+    finally:
+        await downloader._http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_diary_numbers_are_typed_from_the_contract_file_and_answers_stay_text(tmp_path: Path) -> None:
+    # The server writes Counter, Duration(Min) and the night hours as numbers (blank duration: no end time); ids and
+    # answers such as "007" or "1 time" are text. The legacy summary's minutes, blocks and proportions are numbers.
+    pl = pytest.importorskip("polars")
+    day = await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_DAYTIME,
+                           "Participant_ID,Family_ID,Counter,Duration(Min),Primary_Media_Age\n"
+                           "007,007,1,60,Under 2 years\n007,007,2,,Under 2 years\n")
+    assert day.schema["Counter"] == pl.Int64
+    assert day.schema["Duration(Min)"] == pl.Int64
+    assert day["Duration(Min)"].to_list() == [60, None]
+    assert day["Family_ID"].to_list() == ["007", "007"]
+    assert day.schema["Primary_Media_Age"] == pl.String
+
+    night = await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME,
+                             "Participant_ID,Daytime_Hours,Sleep_Hours,Wake_Up_Count\n007,14,9,1 time\n")
+    assert night.schema["Daytime_Hours"] == pl.Int64
+    assert night.schema["Sleep_Hours"] == pl.Int64
+    assert night["Wake_Up_Count"].to_list() == ["1 time"]
+
+    summary = await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED,
+                               "Participant_ID,familyId,primary_media_mins,primary_media_blocks,screen_during_Eating_proportion\n"
+                               "007,007,45,3,0.25\n007,007,,,\n")
+    assert summary.schema["primary_media_mins"] == pl.Int64
+    assert summary.schema["primary_media_blocks"] == pl.Int64
+    assert summary.schema["screen_during_Eating_proportion"] == pl.Float64
+    assert summary["screen_during_Eating_proportion"].to_list() == [0.25, None]
+    assert summary["familyId"].to_list() == ["007", "007"]
+
+    with pytest.raises(Exception, match="Sleep_Hours"):
+        await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME, "Participant_ID,Sleep_Hours\n007,9.5\n")
+
+
+def test_column_types_come_from_the_bundled_platform_contract() -> None:
+    import json
+    from importlib.resources import files
+
+    from chronicle_bulk_data_downloader.core.downloader import contract_column_types
+
+    contracts = json.loads(files("chronicle_bulk_data_downloader").joinpath("chronicle-domain-contracts.json").read_text())["contracts"]
+    usage = {field["name"]: field["type"] for field in contracts["researchExports"]["AndroidUsageEvents"]["fields"]}
+    assert contract_column_types(ChronicleDownloadDataType.RAW) == {
+        name: kind for name, kind in usage.items() if kind in {"integer", "number", "boolean"}
+    }
+    night = contracts["timeUseDiaryExports"]["NightTime"]["typedColumns"]
+    assert contract_column_types(ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME) == {c["name"]: c["type"] for c in night}
+    # The self-host API has no Preprocessed or IOSSensor download, so the contract types none of their columns.
+    assert contract_column_types(ChronicleDownloadDataType.PREPROCESSED) == {}
+    assert contract_column_types(ChronicleDownloadDataType.IOSSENSOR) == {}
