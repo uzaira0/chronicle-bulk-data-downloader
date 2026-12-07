@@ -122,7 +122,9 @@ The columns the Chronicle platform's export contract types as numbers or boolean
 `Duration(Min)`, `Daytime_Hours` and `Sleep_Hours` in the diary downloads, and the minutes, blocks and proportions of
 the summarized diary. The types are read from `chronicle_bulk_data_downloader/chronicle-domain-contracts.json`, an
 unchanged copy of the platform's `generated/domain-contracts/chronicle-domain-contracts.json`; replace the file when the
-platform's contract changes. A value outside its type stops the download with an error.
+platform's contract changes. An integer column also accepts an exactly whole decimal such as `12.0` or `1.0E7`, which
+restored legacy diary summaries contain, and converts it without passing through a binary float. A value outside its type
+(`12.5` in an integer column, a number beyond 64 bits, a word) stops the download with an error naming the column.
 
 ## What lands on disk
 

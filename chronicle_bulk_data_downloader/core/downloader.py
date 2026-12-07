@@ -5,6 +5,7 @@ import json
 import logging
 import shutil
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from functools import cache
 from hashlib import blake2b
 from importlib.resources import files
@@ -68,7 +69,8 @@ _CONTRACT_SECTIONS: dict[ChronicleDownloadDataType, tuple[str, str, str]] = {
     ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME: ("timeUseDiaryExports", "NightTime", "typedColumns"),
     ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED: ("timeUseDiaryExports", "Summarized", "typedColumns"),
 }
-_TYPED_KINDS = {"integer": r"^-?[0-9]+$", "number": r"^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$", "boolean": None}
+_NUMBER_TEXT = r"^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$"
+_TYPED_KINDS = {"integer": r"^-?[0-9]+$", "number": _NUMBER_TEXT, "boolean": None}
 _BOOLEAN_TEXT = {"true": True, "false": False}
 
 
@@ -87,21 +89,49 @@ def contract_column_types(data_type: ChronicleDownloadDataType) -> dict[str, str
     return {column["name"]: column["type"] for column in _contract()[group][export][key] if column["type"] in _TYPED_KINDS}
 
 
+_INT64_RANGE = (-(2**63), 2**63 - 1)
+
+
+def _integral_text(value: str) -> str | None:
+    """A decimal spelling of a whole number inside Int64 (12.0, 1.0E7) as plain integer text, read exactly with
+    Decimal, never through a binary float; None for anything else (12.5, overflow, NaN, words, padding)."""
+    if not re.fullmatch(_NUMBER_TEXT, value):
+        return None
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        return None
+    if not number.is_finite() or number != number.to_integral_value():
+        return None
+    whole = int(number)
+    return str(whole) if _INT64_RANGE[0] <= whole <= _INT64_RANGE[1] else None
+
+
 def _typed_export_frame(frame: pl.DataFrame, data_type: ChronicleDownloadDataType) -> pl.DataFrame:
     """One participant's export read as text, with the contract's typed columns converted; a value the contract
-    does not allow raises instead of changing the column's type."""
+    does not allow raises instead of changing the column's type. An integer column also takes an exactly whole
+    decimal spelling (restored legacy summaries write 12.0), converted as text, and refuses one outside Int64."""
     typed = {name: kind for name, kind in contract_column_types(data_type).items() if name in frame.columns}
+    spellings: dict[str, dict[str, str]] = {}
     for name, kind in typed.items():
-        values = frame[name].drop_nulls()
-        pattern = _TYPED_KINDS[kind]
-        invalid = values.filter(~values.is_in(list(_BOOLEAN_TEXT)) if pattern is None else ~values.str.contains(pattern))
-        if len(invalid):
-            msg = f"{data_type} export column {name} must be {kind}, got {invalid[0]!r}"
+        values = frame[name].drop_nulls().unique()
+        if kind == "integer":
+            whole = {value: _integral_text(value) for value in values.to_list()}
+            invalid = [value for value, text in whole.items() if text is None]
+            spellings[name] = {value: text for value, text in whole.items() if text is not None and text != value}
+        else:
+            pattern = _TYPED_KINDS[kind]
+            matches = values.is_in(list(_BOOLEAN_TEXT)) if pattern is None else values.str.contains(pattern)
+            invalid = values.filter(~matches).to_list()
+        if invalid:
+            msg = f"{data_type} export column {name} must be {kind}, got {min(invalid)!r}"
             raise ChronicleDownloaderError(msg)
     return frame.with_columns(
         pl.col(name).replace_strict(_BOOLEAN_TEXT, default=None, return_dtype=pl.Boolean)
         if kind == "boolean"
-        else pl.col(name).cast(pl.Int64 if kind == "integer" else pl.Float64)
+        else (pl.col(name).replace(spellings[name]) if spellings.get(name) else pl.col(name)).cast(
+            pl.Int64 if kind == "integer" else pl.Float64
+        )
         for name, kind in typed.items()
     )
 

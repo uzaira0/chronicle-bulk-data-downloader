@@ -254,3 +254,25 @@ def test_column_types_come_from_the_bundled_platform_contract() -> None:
     # The self-host API has no Preprocessed or IOSSensor download, so the contract types none of their columns.
     assert contract_column_types(ChronicleDownloadDataType.PREPROCESSED) == {}
     assert contract_column_types(ChronicleDownloadDataType.IOSSENSOR) == {}
+
+
+@pytest.mark.asyncio
+async def test_a_restored_summary_minute_written_as_an_integral_decimal_is_an_integer(tmp_path: Path) -> None:
+    # time_use_diary_summarized holds restored legacy JSON values, which the server writes as they were stored: 12.0
+    # or 1.0E7 for a whole number of minutes. Those are integers; 12.5 is not, and stops the download.
+    pl = pytest.importorskip("polars")
+    header = "Participant_ID,familyId,primary_media_mins,primary_media_blocks,screen_during_Eating_proportion\n"
+    restored = await _fetch_one(
+        tmp_path,
+        ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED,
+        header + "007,007,12.0,3,0.25\n007,007,1.0E7,4.000,\n007,007,,-2.0,0.5\n",
+    )
+    assert restored.schema["primary_media_mins"] == pl.Int64
+    assert restored["primary_media_mins"].to_list() == [12, 10_000_000, None]
+    assert restored["primary_media_blocks"].to_list() == [3, 4, -2]
+    assert restored["Participant_ID"].to_list() == ["007", "007", "007"]
+    assert restored["familyId"].to_list() == ["007", "007", "007"]
+    # Beyond Int64 the value cannot be held exactly, so it is refused rather than wrapped or rounded.
+    for value in ("12.5", "1.5E0", "9223372036854775808", "1E400", "NaN", "1_000", "+12", "twelve"):
+        with pytest.raises(Exception, match="primary_media_mins"):
+            await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED, header + f"007,007,{value},3,0.25\n")
