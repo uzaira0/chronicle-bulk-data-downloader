@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -276,3 +277,17 @@ async def test_a_restored_summary_minute_written_as_an_integral_decimal_is_an_in
     for value in ("12.5", "1.5E0", "9223372036854775808", "1E400", "NaN", "1_000", "+12", "twelve"):
         with pytest.raises(Exception, match="primary_media_mins"):
             await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED, header + f"007,007,{value},3,0.25\n")
+
+
+@pytest.mark.asyncio
+async def test_a_decimal_with_a_huge_exponent_is_refused_without_expanding_it(tmp_path: Path) -> None:
+    # 1E1000000 is nine characters; expanding it to an int before the Int64 check took 38 s on this Mac, and a larger
+    # exponent minutes, for one cell. It is compared with the Int64 bounds as a Decimal and refused at once.
+    pytest.importorskip("polars")
+    header = "Participant_ID,familyId,primary_media_mins,primary_media_blocks,screen_during_Eating_proportion\n"
+    for value in ("1E1000000", "-1E1000000", "9.9E999999"):
+        started = time.monotonic()
+        with pytest.raises(Exception, match="primary_media_mins"):
+            await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED, header + f"007,007,{value},3,0.25\n")
+        elapsed = time.monotonic() - started
+        assert elapsed < 5, f"{value} took {elapsed:.1f} s to refuse"

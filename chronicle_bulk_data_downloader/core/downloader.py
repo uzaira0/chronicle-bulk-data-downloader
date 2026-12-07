@@ -89,7 +89,7 @@ def contract_column_types(data_type: ChronicleDownloadDataType) -> dict[str, str
     return {column["name"]: column["type"] for column in _contract()[group][export][key] if column["type"] in _TYPED_KINDS}
 
 
-_INT64_RANGE = (-(2**63), 2**63 - 1)
+_INT64_RANGE = (Decimal(-(2**63)), Decimal(2**63 - 1))
 
 
 def _integral_text(value: str) -> str | None:
@@ -101,10 +101,13 @@ def _integral_text(value: str) -> str | None:
         number = Decimal(value)
     except InvalidOperation:
         return None
-    if not number.is_finite() or number != number.to_integral_value():
+    # The Int64 bounds are checked on the Decimal, before int(): int() expands the exponent, so a nine-character
+    # cell such as 1E1000000 would otherwise cost a million-digit integer and tens of seconds.
+    if not number.is_finite() or not _INT64_RANGE[0] <= number <= _INT64_RANGE[1]:
         return None
-    whole = int(number)
-    return str(whole) if _INT64_RANGE[0] <= whole <= _INT64_RANGE[1] else None
+    if number != number.to_integral_value():
+        return None
+    return str(int(number))
 
 
 def _typed_export_frame(frame: pl.DataFrame, data_type: ChronicleDownloadDataType) -> pl.DataFrame:
