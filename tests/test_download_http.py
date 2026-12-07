@@ -143,3 +143,50 @@ async def test_dataframe_joins_participants_whose_columns_are_empty(tmp_path: Pa
     assert rows["random_device_id"].to_list() == [None, "55954684-b81f-3aab-960d-9456c70557a8"]
     assert rows["activity_class"].to_list() == [None, "cl.banco.app.Login"]
     assert rows.schema["event_type"] == pl.Int64
+
+
+def _usage_row(participant: str, receipt: int, flag: str) -> str:
+    return (
+        f"study,{participant},cl.banco.app,,Activity Resumed,1,2026-10-30T09:15:00-03:00,America/Santiago,,Banco,"
+        f"2026-12-07T03:00:39-03:00,00000000-0000-4000-8000-{receipt:012x},55954684-b81f-3aab-960d-9456c70557a8,{flag}\n"
+    )
+
+
+async def _fetch_usage(tmp_path: Path, bodies: dict[str, str]):
+    httpx = pytest.importorskip("httpx")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        participant = parse_qs(request.url.query.decode())["participantId"][0]
+        return httpx.Response(200, text=bodies[participant], headers={"content-type": "text/csv"})
+
+    config = DownloadConfig(AuthConfig("synthetic-token", "study", api_contract="selfhost"), tmp_path, DataTypeConfig())
+    downloader = ChronicleDownloader(config)
+    downloader._http_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    try:
+        return await downloader.fetch_data_type(list(bodies), ChronicleDownloadDataType.RAW)
+    finally:
+        await downloader._http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_dataframe_types_columns_from_the_export_contract_not_from_the_first_rows(tmp_path: Path) -> None:
+    # 150 rows stored before the flag existed, then one flagged row: Polars infers types from the first 100 rows,
+    # which here hold no flag at all. The flag is the export's nullable boolean whatever its first rows hold.
+    pl = pytest.importorskip("polars")
+    mixed = USAGE_HEADER + "".join(_usage_row("007", n, "") for n in range(150)) + _usage_row("007", 150, "false")
+    alone = await _fetch_usage(tmp_path, {"007": mixed})
+    assert alone.schema["uncertain_reread"] == pl.Boolean
+    assert alone["uncertain_reread"].to_list() == [None] * 150 + [False]
+
+    # Joined with a participant whose id is text: "007" stays "007", nothing is widened to text.
+    joined = await _fetch_usage(tmp_path, {"007": mixed, "P02": USAGE_HEADER + _usage_row("P02", 200, "true")})
+    assert joined.schema["uncertain_reread"] == pl.Boolean
+    assert joined.schema["participant_id"] == pl.String
+    assert joined.schema["event_type"] == pl.Int64
+    assert sorted(set(joined["participant_id"].to_list())) == ["007", "P02"]
+    assert joined.filter(pl.col("participant_id") == "P02")["uncertain_reread"].to_list() == [True]
+    assert joined["uncertain_reread"].null_count() == 150
+
+    # A value the contract does not allow fails the download instead of turning the column into text.
+    with pytest.raises(Exception, match="uncertain_reread"):
+        await _fetch_usage(tmp_path, {"007": USAGE_HEADER + _usage_row("007", 1, "maybe")})

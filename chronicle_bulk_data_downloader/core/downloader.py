@@ -45,11 +45,44 @@ from .config import DateRangeConfig, DownloadConfig, FilePatterns
 from .exceptions import (
     AuthenticationError,
     ChronicleAPIError,
+    ChronicleDownloaderError,
     DownloadCancelledError,
     NoParticipantsError,
 )
 
 LOGGER = logging.getLogger(__name__)
+
+
+# Columns the server's research export contract types (`generated/domain-contracts/chronicle-domain-contracts.json`
+# in the Chronicle platform repository, researchExports AndroidUsageEvents and AppUsageSurvey). Every other column,
+# and every column of a download that contract does not cover, stays the text the server wrote: an id such as "007"
+# stays "007", and no column takes a type from whatever its first rows happen to hold.
+_CONTRACT_COLUMN_TYPES: dict[ChronicleDownloadDataType, dict[str, str]] = {
+    ChronicleDownloadDataType.RAW: {"event_type": "integer", "uncertain_reread": "boolean"},
+    ChronicleDownloadDataType.SURVEY: {"answer_lag_seconds": "integer"},
+}
+_BOOLEAN_TEXT = {"true": True, "false": False}
+
+
+def _typed_export_frame(frame: pl.DataFrame, data_type: ChronicleDownloadDataType) -> pl.DataFrame:
+    """One participant's export read as text, with the contract's typed columns converted; a value the contract
+    does not allow raises instead of changing the column's type."""
+    typed = {name: kind for name, kind in _CONTRACT_COLUMN_TYPES.get(data_type, {}).items() if name in frame.columns}
+    for name, kind in typed.items():
+        values = frame[name].drop_nulls()
+        if kind == "boolean":
+            invalid = values.filter(~values.is_in(list(_BOOLEAN_TEXT)))
+        else:
+            invalid = values.filter(~values.str.contains(r"^-?[0-9]+$"))
+        if len(invalid):
+            msg = f"{data_type} export column {name} must be {kind}, got {invalid[0]!r}"
+            raise ChronicleDownloaderError(msg)
+    return frame.with_columns(
+        pl.col(name).replace_strict(_BOOLEAN_TEXT, default=None, return_dtype=pl.Boolean)
+        if kind == "boolean"
+        else pl.col(name).cast(pl.Int64)
+        for name, kind in typed.items()
+    )
 
 
 class ChronicleDownloader:
@@ -257,9 +290,9 @@ class ChronicleDownloader:
             LOGGER.debug(f"No {data_type} data found for any devices")
             return pl.DataFrame()
 
-        # A column that is empty in one participant's export reads as text there (see
-        # _fetch_device_data_to_dataframe), so let it take the type the other exports give it.
-        result = pl.concat(all_data, how="diagonal_relaxed")
+        # Every frame has the export's own column types (see _typed_export_frame), so the strict join needs no
+        # widening; a column one participant's export lacks is null there.
+        result = pl.concat(all_data, how="diagonal")
         LOGGER.info(f"Fetched {len(result)} total rows for {data_type}")
         return result
 
@@ -311,11 +344,7 @@ class ChronicleDownloader:
             # Read CSV to DataFrame
             from io import StringIO
 
-            df = pl.read_csv(StringIO(csv_content))
-            # Polars reads a column with no values as text. Such a column holds no data, so give it the
-            # null type: joined with another participant's export it takes that export's type
-            # (uncertain_reread stays boolean when one participant has only rows without the flag).
-            df = df.with_columns(pl.col(name).cast(pl.Null) for name in df.columns if df[name].null_count() == df.height)
+            df = _typed_export_frame(pl.read_csv(StringIO(csv_content), infer_schema=False), data_type)
 
             # Add participant_id column if not present
             if "participant_id" not in df.columns:

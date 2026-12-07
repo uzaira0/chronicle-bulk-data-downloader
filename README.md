@@ -116,6 +116,10 @@ device_ids = asyncio.run(downloader.get_enrolled_device_ids())
 df = asyncio.run(downloader.fetch_data_type(device_ids, ChronicleDownloadDataType.RAW))
 ```
 
+Columns keep the text the server wrote, so an id such as `007` stays `007`. The columns the server's export contract
+types are converted: `event_type` (integer) and `uncertain_reread` (true, false or empty) in the raw download, and
+`answer_lag_seconds` (integer) in the app usage survey. A value outside that type stops the download with an error.
+
 ## What lands on disk
 
 Files are named `<participant> Chronicle <Device> <DataType> <scope> MM-DD-YYYY.csv` and sorted into folders in your download directory. The scope identifies the server, study, dataset, participant and requested date window. A failed or interrupted download leaves the previous file for that scope usable.
