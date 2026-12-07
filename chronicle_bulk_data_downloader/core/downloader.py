@@ -257,8 +257,9 @@ class ChronicleDownloader:
             LOGGER.debug(f"No {data_type} data found for any devices")
             return pl.DataFrame()
 
-        # Concatenate all DataFrames
-        result = pl.concat(all_data, how="diagonal")
+        # A column that is empty in one participant's export reads as text there (see
+        # _fetch_device_data_to_dataframe), so let it take the type the other exports give it.
+        result = pl.concat(all_data, how="diagonal_relaxed")
         LOGGER.info(f"Fetched {len(result)} total rows for {data_type}")
         return result
 
@@ -311,6 +312,10 @@ class ChronicleDownloader:
             from io import StringIO
 
             df = pl.read_csv(StringIO(csv_content))
+            # Polars reads a column with no values as text. Such a column holds no data, so give it the
+            # null type: joined with another participant's export it takes that export's type
+            # (uncertain_reread stays boolean when one participant has only rows without the flag).
+            df = df.with_columns(pl.col(name).cast(pl.Null) for name in df.columns if df[name].null_count() == df.height)
 
             # Add participant_id column if not present
             if "participant_id" not in df.columns:

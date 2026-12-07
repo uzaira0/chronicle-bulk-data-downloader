@@ -99,3 +99,47 @@ async def test_dataframe_request_propagates_participant_failure(
     with pytest.raises(ChronicleAPIError, match="second participant"):
         await downloader.fetch_data_type(["first", "second"], ChronicleDownloadDataType.RAW)
     assert fetch.await_count == 2
+
+
+# The server's CSV for AndroidUsageEvents: the same writer leaves a cell empty where the row has no value.
+USAGE_HEADER = (
+    "study_id,participant_id,app_package_name,activity_class,interaction_type,event_type,event_timestamp,timezone,"
+    "username,application_label,uploaded_at,client_event_id,random_device_id,uncertain_reread\n"
+)
+MIXED_USAGE = {
+    # A version-2 row: device and re-read flag recorded.
+    "modern": USAGE_HEADER + "study,modern,cl.banco.app,cl.banco.app.Login,Activity Resumed,1,"
+    "2026-10-30T09:15:00-03:00,America/Santiago,Study participant,Banco,2026-12-07T03:00:39.814111-03:00,"
+    "00000000-0000-4000-8000-0000000000a1,55954684-b81f-3aab-960d-9456c70557a8,false\n",
+    # A row stored before the server recorded devices: no device, no flag, no activity class.
+    "historical": USAGE_HEADER + "study,historical,cl.banco.app,,Activity Resumed,1,"
+    "2026-10-30T09:16:00-03:00,America/Santiago,,Banco,2026-12-07T03:00:39.814111-03:00,"
+    "00000000-0000-4000-8000-0000000000a2,,\n",
+}
+
+
+@pytest.mark.asyncio
+async def test_dataframe_joins_participants_whose_columns_are_empty(tmp_path: Path) -> None:
+    # One participant's export with every flag empty reads as text; the joined frame keeps the other's booleans.
+    pl = pytest.importorskip("polars")
+    httpx = pytest.importorskip("httpx")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        participant = parse_qs(request.url.query.decode())["participantId"][0]
+        return httpx.Response(200, text=MIXED_USAGE[participant], headers={"content-type": "text/csv"})
+
+    config = DownloadConfig(AuthConfig("synthetic-token", "study", api_contract="selfhost"), tmp_path, DataTypeConfig())
+    downloader = ChronicleDownloader(config)
+    downloader._http_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    try:
+        frame = await downloader.fetch_data_type(["modern", "historical"], ChronicleDownloadDataType.RAW)
+    finally:
+        await downloader._http_client.aclose()
+
+    rows = frame.sort("participant_id")
+    assert rows["participant_id"].to_list() == ["historical", "modern"]
+    assert rows.schema["uncertain_reread"] == pl.Boolean
+    assert rows["uncertain_reread"].to_list() == [None, False]
+    assert rows["random_device_id"].to_list() == [None, "55954684-b81f-3aab-960d-9456c70557a8"]
+    assert rows["activity_class"].to_list() == [None, "cl.banco.app.Login"]
+    assert rows.schema["event_type"] == pl.Int64
