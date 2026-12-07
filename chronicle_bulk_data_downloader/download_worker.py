@@ -75,7 +75,10 @@ class DownloadThreadWorker(QThread):
             LOGGER.warning("Invalid study ID entered")
             return
 
-        if self.parent_.inclusive_filter_checkbox.isChecked() and not self.parent_.participant_ids_to_filter_list_entry.toPlainText().strip():
+        if (
+            self.parent_.inclusive_filter_checkbox.isChecked()
+            and not self.parent_.participant_ids_to_filter_list_entry.toPlainText().strip()
+        ):
             self.error.emit("Please enter a valid list of participant IDs to *include* when the *inclusive* list checkbox is checked.")
             LOGGER.warning("Invalid participant IDs list entered for inclusive filter")
             return
@@ -167,6 +170,10 @@ class DownloadThreadWorker(QThread):
             self.total_downloads = total_files
 
             # Format the progress text differently based on progress state
-            progress_text = f"Downloaded {completed_files} of {total_files} files" if progress_percent < 100 else f"Complete! Downloaded {total_files} files"
+            progress_text = (
+                f"Downloaded {completed_files} of {total_files} files"
+                if progress_percent < 100
+                else f"Complete! Downloaded {total_files} files"
+            )
 
             self.progress_text.emit(progress_text)

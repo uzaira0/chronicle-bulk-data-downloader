@@ -24,9 +24,7 @@ class TestGetMatchingFilesFromFolder:
         (archive / "old.csv").write_text("data")
         (tmp_path / "new.csv").write_text("data")
 
-        result = get_matching_files_from_folder(
-            tmp_path, r".*\.csv$", ignore_names=["Archive"]
-        )
+        result = get_matching_files_from_folder(tmp_path, r".*\.csv$", ignore_names=["Archive"])
         assert len(result) == 1
         assert result[0].name == "new.csv"
 
@@ -48,9 +46,7 @@ class TestGetMatchingFilesFromFolder:
 
     def test_raw_data_pattern_matches(self, tmp_path: Path) -> None:
         (tmp_path / "p1 Chronicle Android Raw Data 03-15-2026.csv").write_text("data")
-        result = get_matching_files_from_folder(
-            tmp_path, r"[\s\S]*(Raw)[\s\S]*.csv"
-        )
+        result = get_matching_files_from_folder(tmp_path, r"[\s\S]*(Raw)[\s\S]*.csv")
         assert len(result) == 1
 
     def test_multiple_ignore_names(self, tmp_path: Path) -> None:
@@ -59,9 +55,7 @@ class TestGetMatchingFilesFromFolder:
         (tmp_path / "icon.png").write_text("data")
         (tmp_path / "good.csv").write_text("data")
 
-        result = get_matching_files_from_folder(
-            tmp_path, r".*", ignore_names=["Archive", ".png"]
-        )
+        result = get_matching_files_from_folder(tmp_path, r".*", ignore_names=["Archive", ".png"])
         assert len(result) == 1
         assert result[0].name == "good.csv"
 

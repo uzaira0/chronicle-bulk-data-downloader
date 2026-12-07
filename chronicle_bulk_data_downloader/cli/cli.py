@@ -197,15 +197,17 @@ def build_config_from_args(args: argparse.Namespace) -> DownloadConfig:
     if include_ids and exclude_ids:
         raise ValueError("Cannot use both --include-ids and --exclude-ids")
 
-    if not any([
-        download_raw,
-        download_preprocessed,
-        download_survey,
-        download_ios_sensor,
-        download_time_use_diary_daytime,
-        download_time_use_diary_nighttime,
-        download_time_use_diary_summarized,
-    ]):
+    if not any(
+        [
+            download_raw,
+            download_preprocessed,
+            download_survey,
+            download_ios_sensor,
+            download_time_use_diary_daytime,
+            download_time_use_diary_nighttime,
+            download_time_use_diary_summarized,
+        ]
+    ):
         raise ValueError("At least one data type must be selected")
 
     participant_ids_str = include_ids if inclusive else (exclude_ids or "")

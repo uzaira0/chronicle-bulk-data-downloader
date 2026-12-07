@@ -107,8 +107,15 @@ class TestFilePatterns:
         import re
 
         fp = FilePatterns()
-        for field_name in ("temp_download", "dated_file", "raw_data", "survey_data",
-                          "ios_sensor_data", "preprocessed_data", "time_use_diary_data"):
+        for field_name in (
+            "temp_download",
+            "dated_file",
+            "raw_data",
+            "survey_data",
+            "ios_sensor_data",
+            "preprocessed_data",
+            "time_use_diary_data",
+        ):
             pattern = getattr(fp, field_name)
             re.compile(pattern)  # Should not raise
 

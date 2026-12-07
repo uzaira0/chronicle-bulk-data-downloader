@@ -183,9 +183,7 @@ class ChronicleDownloader:
                 LOGGER.debug("Creating new HTTP client")
                 self._http_client = httpx.AsyncClient(
                     http2=True,
-                    timeout=httpx.Timeout(
-                        timeout=CONNECTION_TIMEOUT, read=REQUEST_TIMEOUT
-                    ),
+                    timeout=httpx.Timeout(timeout=CONNECTION_TIMEOUT, read=REQUEST_TIMEOUT),
                     limits=httpx.Limits(
                         max_keepalive_connections=1,
                         max_connections=1,
@@ -258,9 +256,7 @@ class ChronicleDownloader:
             response.raise_for_status()
 
             participant_data = response.json()
-            participant_ids = [
-                item["participantId"] for item in participant_data.values()
-            ]
+            participant_ids = [item["participantId"] for item in participant_data.values()]
 
             LOGGER.debug(f"Retrieved {len(participant_ids)} participant IDs")
             return participant_ids
@@ -370,9 +366,7 @@ class ChronicleDownloader:
         Raises:
             ChronicleAPIError: If API request fails after retries
         """
-        url, data_type_str, _ = self._build_download_url(
-            device_id, data_type, self.config.date_range
-        )
+        url, data_type_str, _ = self._build_download_url(device_id, data_type, self.config.date_range)
 
         try:
             async with self._semaphore:
@@ -413,36 +407,22 @@ class ChronicleDownloader:
             error_code = e.response.status_code
             if error_code in (429, 502, 503, 504) and retry_count < MAX_RETRIES:
                 retry_delay = (2**retry_count) * RATE_LIMIT_DELAY
-                LOGGER.warning(
-                    f"HTTP {error_code} error, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})"
-                )
+                LOGGER.warning(f"HTTP {error_code} error, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})")
                 await asyncio.sleep(retry_delay)
-                return await self._fetch_device_data_to_dataframe(
-                    device_id, data_type, retry_count + 1
-                )
+                return await self._fetch_device_data_to_dataframe(device_id, data_type, retry_count + 1)
             else:
-                LOGGER.error(
-                    f"HTTP error {error_code} when fetching {data_type_str} for {device_id}"
-                )
-                raise ChronicleAPIError(
-                    error_code, f"Failed to fetch {data_type_str}"
-                )
+                LOGGER.error(f"HTTP error {error_code} when fetching {data_type_str} for {device_id}")
+                raise ChronicleAPIError(error_code, f"Failed to fetch {data_type_str}")
 
         except httpx.RequestError as e:
             if retry_count < MAX_RETRIES:
                 retry_delay = (2**retry_count) * RATE_LIMIT_DELAY
-                LOGGER.warning(
-                    f"Request error: {e}, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})"
-                )
+                LOGGER.warning(f"Request error: {e}, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})")
                 await self._close_client()
                 await asyncio.sleep(retry_delay)
-                return await self._fetch_device_data_to_dataframe(
-                    device_id, data_type, retry_count + 1
-                )
+                return await self._fetch_device_data_to_dataframe(device_id, data_type, retry_count + 1)
             else:
-                LOGGER.error(
-                    f"Request error when fetching {data_type_str} for {device_id}: {e}"
-                )
+                LOGGER.error(f"Request error when fetching {data_type_str} for {device_id}: {e}")
                 raise ChronicleAPIError(0, f"Network error: {e}")
 
     def filter_participants(self, participant_ids: list[str]) -> list[str]:
@@ -458,14 +438,8 @@ class ChronicleDownloader:
         Raises:
             NoParticipantsError: If no participants remain after filtering
         """
-        cleaned_participant_ids = [
-            pid.strip() for pid in participant_ids if pid.strip()
-        ]
-        filter_list = [
-            pid.strip()
-            for pid in self.config.filter_config.participant_ids
-            if pid.strip()
-        ]
+        cleaned_participant_ids = [pid.strip() for pid in participant_ids if pid.strip()]
+        filter_list = [pid.strip() for pid in self.config.filter_config.participant_ids if pid.strip()]
 
         if not filter_list:
             filtered = cleaned_participant_ids
@@ -487,9 +461,7 @@ class ChronicleDownloader:
         LOGGER.debug(f"Filtered to {len(filtered)} participants")
         return filtered
 
-    def _exclusive_filter(
-        self, participant_ids: list[str], exclude_list: list[str]
-    ) -> list[str]:
+    def _exclusive_filter(self, participant_ids: list[str], exclude_list: list[str]) -> list[str]:
         """
         Filter participant IDs using exclusive filter.
 
@@ -500,16 +472,9 @@ class ChronicleDownloader:
         Returns:
             Filtered list
         """
-        return [
-            pid
-            for pid in participant_ids
-            if pid is not None
-            and not any(excluded.lower() in pid.lower() for excluded in exclude_list)
-        ]
+        return [pid for pid in participant_ids if pid is not None and not any(excluded.lower() in pid.lower() for excluded in exclude_list)]
 
-    def _inclusive_filter(
-        self, participant_ids: list[str], include_list: list[str]
-    ) -> list[str]:
+    def _inclusive_filter(self, participant_ids: list[str], include_list: list[str]) -> list[str]:
         """
         Filter participant IDs using inclusive filter.
 
@@ -523,11 +488,7 @@ class ChronicleDownloader:
         return [
             pid
             for pid in participant_ids
-            if pid is not None
-            and (
-                pid in include_list
-                or any(pid.lower() == included.lower() for included in include_list)
-            )
+            if pid is not None and (pid in include_list or any(pid.lower() == included.lower() for included in include_list))
         ]
 
     def _study_url(self, collection: str) -> str:
@@ -629,9 +590,7 @@ class ChronicleDownloader:
             raise DownloadCancelledError()
 
         # Build URL with optional date range parameters from config
-        url, data_type_str, chronicle_device_type = self._build_download_url(
-            participant_id, data_type, self.config.date_range
-        )
+        url, data_type_str, chronicle_device_type = self._build_download_url(participant_id, data_type, self.config.date_range)
 
         if self.config.date_range is not None:
             LOGGER.debug(
@@ -644,8 +603,7 @@ class ChronicleDownloader:
         device_label = f" {chronicle_device_type.value}" if chronicle_device_type is not None else ""
         download_day = datetime.now(get_local_timezone()).strftime("%m-%d-%Y")
         output_filepath = (
-            self.config.download_folder
-            / f"{safe_participant} Chronicle{device_label} {data_type_str} {scope} {download_day}.csv"
+            self.config.download_folder / f"{safe_participant} Chronicle{device_label} {data_type_str} {scope} {download_day}.csv"
         )
 
         try:
@@ -692,38 +650,24 @@ class ChronicleDownloader:
             error_code = e.response.status_code
             if error_code in (429, 502, 503, 504) and retry_count < MAX_RETRIES:
                 retry_delay = (2**retry_count) * RATE_LIMIT_DELAY
-                LOGGER.warning(
-                    f"HTTP {error_code} error, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})"
-                )
+                LOGGER.warning(f"HTTP {error_code} error, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})")
                 await asyncio.sleep(retry_delay)
-                return await self._download_participant_data_type(
-                    participant_id, data_type, retry_count + 1
-                )
+                return await self._download_participant_data_type(participant_id, data_type, retry_count + 1)
             else:
-                LOGGER.exception(
-                    f"HTTP error {error_code} when downloading {data_type_str} for {participant_id}"
-                )
-                raise ChronicleAPIError(
-                    error_code, f"Failed to download {data_type_str}"
-                )
+                LOGGER.exception(f"HTTP error {error_code} when downloading {data_type_str} for {participant_id}")
+                raise ChronicleAPIError(error_code, f"Failed to download {data_type_str}")
 
         except httpx.RequestError as e:
             if retry_count < MAX_RETRIES:
                 retry_delay = (2**retry_count) * RATE_LIMIT_DELAY
-                LOGGER.warning(
-                    f"Request error: {e}, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})"
-                )
+                LOGGER.warning(f"Request error: {e}, retrying in {retry_delay}s (attempt {retry_count + 1}/{MAX_RETRIES})")
 
                 await self._close_client()
 
                 await asyncio.sleep(retry_delay)
-                return await self._download_participant_data_type(
-                    participant_id, data_type, retry_count + 1
-                )
+                return await self._download_participant_data_type(participant_id, data_type, retry_count + 1)
             else:
-                LOGGER.exception(
-                    f"Request error when downloading {data_type_str} for {participant_id}"
-                )
+                LOGGER.exception(f"Request error when downloading {data_type_str} for {participant_id}")
                 raise ChronicleAPIError(0, f"Network error: {e}")
 
     async def download_all(self) -> None:
@@ -766,17 +710,11 @@ class ChronicleDownloader:
                     raise DownloadCancelledError()
 
                 if self.config.data_types.download_raw:
-                    success = await self._download_participant_data_type(
-                        participant_id, ChronicleDownloadDataType.RAW
-                    )
+                    success = await self._download_participant_data_type(participant_id, ChronicleDownloadDataType.RAW)
                     if success:
                         downloads_completed += 1
-                        progress_value = 10 + int(
-                            (downloads_completed / total_downloads) * 80
-                        )
-                        self._update_progress(
-                            progress_value, downloads_completed, total_downloads
-                        )
+                        progress_value = 10 + int((downloads_completed / total_downloads) * 80)
+                        self._update_progress(progress_value, downloads_completed, total_downloads)
                         LOGGER.debug(
                             f"Finished downloading {ChronicleDownloadDataType.RAW} data for device {participant_id} ({i + 1}/{len(filtered_participants)})"
                         )
@@ -785,17 +723,11 @@ class ChronicleDownloader:
                     raise DownloadCancelledError()
 
                 if self.config.data_types.download_preprocessed:
-                    success = await self._download_participant_data_type(
-                        participant_id, ChronicleDownloadDataType.PREPROCESSED
-                    )
+                    success = await self._download_participant_data_type(participant_id, ChronicleDownloadDataType.PREPROCESSED)
                     if success:
                         downloads_completed += 1
-                        progress_value = 10 + int(
-                            (downloads_completed / total_downloads) * 80
-                        )
-                        self._update_progress(
-                            progress_value, downloads_completed, total_downloads
-                        )
+                        progress_value = 10 + int((downloads_completed / total_downloads) * 80)
+                        self._update_progress(progress_value, downloads_completed, total_downloads)
                         LOGGER.debug(
                             f"Finished downloading {ChronicleDownloadDataType.PREPROCESSED} data for device {participant_id} ({i + 1}/{len(filtered_participants)})"
                         )
@@ -804,17 +736,11 @@ class ChronicleDownloader:
                     raise DownloadCancelledError()
 
                 if self.config.data_types.download_survey:
-                    success = await self._download_participant_data_type(
-                        participant_id, ChronicleDownloadDataType.SURVEY
-                    )
+                    success = await self._download_participant_data_type(participant_id, ChronicleDownloadDataType.SURVEY)
                     if success:
                         downloads_completed += 1
-                        progress_value = 10 + int(
-                            (downloads_completed / total_downloads) * 80
-                        )
-                        self._update_progress(
-                            progress_value, downloads_completed, total_downloads
-                        )
+                        progress_value = 10 + int((downloads_completed / total_downloads) * 80)
+                        self._update_progress(progress_value, downloads_completed, total_downloads)
                         LOGGER.debug(
                             f"Finished downloading {ChronicleDownloadDataType.SURVEY} data for device {participant_id} ({i + 1}/{len(filtered_participants)})"
                         )
@@ -823,17 +749,11 @@ class ChronicleDownloader:
                     raise DownloadCancelledError()
 
                 if self.config.data_types.download_ios_sensor:
-                    success = await self._download_participant_data_type(
-                        participant_id, ChronicleDownloadDataType.IOSSENSOR
-                    )
+                    success = await self._download_participant_data_type(participant_id, ChronicleDownloadDataType.IOSSENSOR)
                     if success:
                         downloads_completed += 1
-                        progress_value = 10 + int(
-                            (downloads_completed / total_downloads) * 80
-                        )
-                        self._update_progress(
-                            progress_value, downloads_completed, total_downloads
-                        )
+                        progress_value = 10 + int((downloads_completed / total_downloads) * 80)
+                        self._update_progress(progress_value, downloads_completed, total_downloads)
                         LOGGER.debug(
                             f"Finished downloading {ChronicleDownloadDataType.IOSSENSOR} data for device {participant_id} ({i + 1}/{len(filtered_participants)})"
                         )
@@ -842,17 +762,11 @@ class ChronicleDownloader:
                     raise DownloadCancelledError()
 
                 if self.config.data_types.download_time_use_diary_daytime:
-                    success = await self._download_participant_data_type(
-                        participant_id, ChronicleDownloadDataType.TIME_USE_DIARY_DAYTIME
-                    )
+                    success = await self._download_participant_data_type(participant_id, ChronicleDownloadDataType.TIME_USE_DIARY_DAYTIME)
                     if success:
                         downloads_completed += 1
-                        progress_value = 10 + int(
-                            (downloads_completed / total_downloads) * 80
-                        )
-                        self._update_progress(
-                            progress_value, downloads_completed, total_downloads
-                        )
+                        progress_value = 10 + int((downloads_completed / total_downloads) * 80)
+                        self._update_progress(progress_value, downloads_completed, total_downloads)
                         LOGGER.debug(
                             f"Finished downloading {ChronicleDownloadDataType.TIME_USE_DIARY_DAYTIME} data for device {participant_id} ({i + 1}/{len(filtered_participants)})"
                         )
@@ -867,12 +781,8 @@ class ChronicleDownloader:
                     )
                     if success:
                         downloads_completed += 1
-                        progress_value = 10 + int(
-                            (downloads_completed / total_downloads) * 80
-                        )
-                        self._update_progress(
-                            progress_value, downloads_completed, total_downloads
-                        )
+                        progress_value = 10 + int((downloads_completed / total_downloads) * 80)
+                        self._update_progress(progress_value, downloads_completed, total_downloads)
                         LOGGER.debug(
                             f"Finished downloading {ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME} data for device {participant_id} ({i + 1}/{len(filtered_participants)})"
                         )
@@ -887,12 +797,8 @@ class ChronicleDownloader:
                     )
                     if success:
                         downloads_completed += 1
-                        progress_value = 10 + int(
-                            (downloads_completed / total_downloads) * 80
-                        )
-                        self._update_progress(
-                            progress_value, downloads_completed, total_downloads
-                        )
+                        progress_value = 10 + int((downloads_completed / total_downloads) * 80)
+                        self._update_progress(progress_value, downloads_completed, total_downloads)
                         LOGGER.debug(
                             f"Finished downloading {ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED} data for device {participant_id} ({i + 1}/{len(filtered_participants)})"
                         )
@@ -996,29 +902,18 @@ class ChronicleDownloader:
 
             re_file_date_str = re_file_date[0]
             try:
-                re_file_date_object = datetime.strptime(
-                    re_file_date_str, "%m-%d-%Y"
-                ).replace(tzinfo=get_local_timezone())
+                re_file_date_object = datetime.strptime(re_file_date_str, "%m-%d-%Y").replace(tzinfo=get_local_timezone())
             except ValueError:
                 try:
-                    re_file_date_object = datetime.strptime(
-                        re_file_date_str, "%m.%d.%Y"
-                    ).replace(tzinfo=get_local_timezone())
+                    re_file_date_object = datetime.strptime(re_file_date_str, "%m.%d.%Y").replace(tzinfo=get_local_timezone())
                 except ValueError:
                     LOGGER.warning(f"Could not parse date '{re_file_date_str}' in filename: {file.name}, skipping")
                     continue
 
-            if (
-                re_file_date_object.date()
-                < datetime.now(tz=get_local_timezone()).date()
-            ):
+            if re_file_date_object.date() < datetime.now(tz=get_local_timezone()).date():
                 parent_dir_path = Path(file).parent
                 parent_dir_name = Path(file).parent.name
-                archive_dir = (
-                    parent_dir_path
-                    / f"{parent_dir_name} Archive"
-                    / f"{parent_dir_name} Archive {re_file_date_str}"
-                )
+                archive_dir = parent_dir_path / f"{parent_dir_name} Archive" / f"{parent_dir_name} Archive {re_file_date_str}"
                 archive_dir.mkdir(parents=True, exist_ok=True)
 
                 dest_path = archive_dir / file.name
@@ -1042,9 +937,7 @@ class ChronicleDownloader:
                 file_path.unlink()
                 LOGGER.debug(f"Deleted zero-byte file: {file}")
             except PermissionError:
-                LOGGER.exception(
-                    f"The 0 byte file {file} could not be removed due to already being open, please close it and try again."
-                )
+                LOGGER.exception(f"The 0 byte file {file} could not be removed due to already being open, please close it and try again.")
 
     @staticmethod
     def load_config_from_file(config_path: Path) -> dict[str, Any]:

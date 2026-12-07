@@ -18,7 +18,8 @@ from chronicle_bulk_data_downloader.enums import ChronicleDownloadDataType
 
 @pytest.mark.asyncio
 async def test_download_through_http_preserves_scope_and_existing_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     span = [datetime(2026, 12, 4, tzinfo=timezone(timedelta(hours=5, minutes=30)))]
     body = b"study_id,participant_id,event_timestamp\n" + b"study,P+1,2026-12-04T00:00:00+05:30\n" * 20_000
@@ -47,10 +48,13 @@ async def test_download_through_http_preserves_scope_and_existing_file(
                 payload = body
                 content_type = b"text/csv"
             writer.write(
-                b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: " + content_type
-                + b"\r\nContent-Length: " + str(len(payload)).encode() + b"\r\n\r\n"
+                b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: "
+                + content_type
+                + b"\r\nContent-Length: "
+                + str(len(payload)).encode()
+                + b"\r\n\r\n"
             )
-            writer.write(payload[:len(payload) // 2] if interrupt and payload == body else payload)
+            writer.write(payload[: len(payload) // 2] if interrupt and payload == body else payload)
             await writer.drain()
         finally:
             writer.close()
@@ -88,7 +92,8 @@ async def test_download_through_http_preserves_scope_and_existing_file(
 
 @pytest.mark.asyncio
 async def test_dataframe_request_propagates_participant_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The download flow has to report the failure even if an earlier participant had no rows.
     monkeypatch.setattr("chronicle_bulk_data_downloader.core.downloader.pl", SimpleNamespace(DataFrame=list))
@@ -211,24 +216,31 @@ async def test_diary_numbers_are_typed_from_the_contract_file_and_answers_stay_t
     # The server writes Counter, Duration(Min) and the night hours as numbers (blank duration: no end time); ids and
     # answers such as "007" or "1 time" are text. The legacy summary's minutes, blocks and proportions are numbers.
     pl = pytest.importorskip("polars")
-    day = await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_DAYTIME,
-                           "Participant_ID,Family_ID,Counter,Duration(Min),Primary_Media_Age\n"
-                           "007,007,1,60,Under 2 years\n007,007,2,,Under 2 years\n")
+    day = await _fetch_one(
+        tmp_path,
+        ChronicleDownloadDataType.TIME_USE_DIARY_DAYTIME,
+        "Participant_ID,Family_ID,Counter,Duration(Min),Primary_Media_Age\n007,007,1,60,Under 2 years\n007,007,2,,Under 2 years\n",
+    )
     assert day.schema["Counter"] == pl.Int64
     assert day.schema["Duration(Min)"] == pl.Int64
     assert day["Duration(Min)"].to_list() == [60, None]
     assert day["Family_ID"].to_list() == ["007", "007"]
     assert day.schema["Primary_Media_Age"] == pl.String
 
-    night = await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME,
-                             "Participant_ID,Daytime_Hours,Sleep_Hours,Wake_Up_Count\n007,14,9,1 time\n")
+    night = await _fetch_one(
+        tmp_path,
+        ChronicleDownloadDataType.TIME_USE_DIARY_NIGHTTIME,
+        "Participant_ID,Daytime_Hours,Sleep_Hours,Wake_Up_Count\n007,14,9,1 time\n",
+    )
     assert night.schema["Daytime_Hours"] == pl.Int64
     assert night.schema["Sleep_Hours"] == pl.Int64
     assert night["Wake_Up_Count"].to_list() == ["1 time"]
 
-    summary = await _fetch_one(tmp_path, ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED,
-                               "Participant_ID,familyId,primary_media_mins,primary_media_blocks,screen_during_Eating_proportion\n"
-                               "007,007,45,3,0.25\n007,007,,,\n")
+    summary = await _fetch_one(
+        tmp_path,
+        ChronicleDownloadDataType.TIME_USE_DIARY_SUMMARIZED,
+        "Participant_ID,familyId,primary_media_mins,primary_media_blocks,screen_during_Eating_proportion\n007,007,45,3,0.25\n007,007,,,\n",
+    )
     assert summary.schema["primary_media_mins"] == pl.Int64
     assert summary.schema["primary_media_blocks"] == pl.Int64
     assert summary.schema["screen_during_Eating_proportion"] == pl.Float64

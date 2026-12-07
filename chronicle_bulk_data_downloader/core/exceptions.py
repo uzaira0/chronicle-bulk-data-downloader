@@ -5,7 +5,6 @@ class ChronicleDownloaderError(Exception):
     """Base exception for Chronicle Downloader errors."""
 
 
-
 class ChronicleAPIError(ChronicleDownloaderError):
     """Raised when Chronicle API returns an error."""
 
@@ -26,12 +25,9 @@ class DownloadCancelledError(ChronicleDownloaderError):
     """Raised when download is cancelled by user."""
 
 
-
 class ConfigurationError(ChronicleDownloaderError):
     """Raised when configuration is invalid."""
 
 
-
 class NoParticipantsError(ChronicleDownloaderError):
     """Raised when no participants are found after filtering."""
-
